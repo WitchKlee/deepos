@@ -131,6 +131,40 @@ jobs:
           fi
           echo "Static privacy guard passed."
 
+      - name: Configure Android release signing
+        env:
+          ANDROID_KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          ANDROID_KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+          ANDROID_KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+          ANDROID_KEY_PASSWORD: ${{ secrets.ANDROID_KEY_PASSWORD }}
+        run: |
+          if [ -z "${ANDROID_KEYSTORE_B64}" ]; then
+            echo "::notice::ANDROID_KEYSTORE_B64 is not configured; falling back to ephemeral debug signing (upgrades will require uninstalling previous builds)."
+            exit 0
+          fi
+          if [ -z "${ANDROID_KEYSTORE_PASSWORD}" ] || [ -z "${ANDROID_KEY_ALIAS}" ] || [ -z "${ANDROID_KEY_PASSWORD}" ]; then
+            echo "ERROR: ANDROID_KEYSTORE_B64 is set, but one of ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD is missing."
+            exit 1
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/deepos-release.jks"
+          printf '%s' "${ANDROID_KEYSTORE_B64}" | tr -d '\r\n ' | base64 -d > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+          KEYSTORE_PATH="${KEYSTORE_PATH}" python3 - <<'PY'
+          import os
+          def esc(s: str) -> str:
+              return s.replace('\\', '\\\\').replace('\n', '\\n').replace('\r', '\\r')
+          lines = [
+              f"storeFile={esc(os.environ['KEYSTORE_PATH'])}",
+              f"storePassword={esc(os.environ['ANDROID_KEYSTORE_PASSWORD'])}",
+              f"keyAlias={esc(os.environ['ANDROID_KEY_ALIAS'])}",
+              f"keyPassword={esc(os.environ['ANDROID_KEY_PASSWORD'])}",
+          ]
+          with open("app/android/key.properties", "w", encoding="utf-8") as f:
+              f.write("\n".join(lines) + "\n")
+          os.chmod("app/android/key.properties", 0o600)
+          PY
+          echo "Configured stable release keystore signing."
+
       - name: Build ARM64 Release APK
         run: |
           VERSION=$(sed -n 's/^version:[[:space:]]*\([^+[:space:]]*\).*/\1/p' app/pubspec.yaml)
@@ -152,10 +186,16 @@ jobs:
           python3 -I tooling/check_apk_jni.py "$APK"
 
           SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
-          AAPT2=$(ls -1d "$SDK"/build-tools/*/aapt2 | sort -V | tail -n 1)
+          BUILD_TOOLS=$(ls -1d "$SDK"/build-tools/* | sort -V | tail -n 1)
+          AAPT2="${BUILD_TOOLS}/aapt2"
+          APKSIGNER="${BUILD_TOOLS}/apksigner"
           BADGE=$("$AAPT2" dump badging "$APK")
           echo "$BADGE" | head -n 5
           echo "$BADGE" | grep -q "name='app.deepos'"
+          if [ -x "$APKSIGNER" ]; then
+            echo "=== Signing Certificate ==="
+            "$APKSIGNER" verify --print-certs "$APK" | grep -E "Signer #1 (certificate DN|certificate SHA-256 digest)" || true
+          fi
 
           PERMS=$("$AAPT2" dump permissions "$APK")
           echo "=== APK Permissions ==="
@@ -178,6 +218,11 @@ jobs:
           cp "$APK" "$OUT_APK"
           (cd dist && sha256sum "$(basename "$OUT_APK")" > SHA256SUMS.txt)
           ls -lh dist/
+
+      - name: Cleanup signing material
+        if: always()
+        run: |
+          rm -f "${RUNNER_TEMP}/deepos-release.jks" app/android/key.properties
 
       - name: Upload DeepOS APK Artifact
         uses: actions/upload-artifact@v4
