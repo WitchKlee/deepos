@@ -22,7 +22,9 @@ import '../../plugins/native/native_taps.dart' show openConfirmedLink;
 import '../../theme/theme.dart';
 import '../artifact_preview.dart';
 import '../dsh_ui/dsh_ui.dart';
+import '../html_live_preview.dart';
 import 'code_block.dart';
+import 'file_path_links.dart';
 import 'markdown_blocks.dart';
 import 'markdown_image.dart';
 import 'markdown_math.dart';
@@ -286,12 +288,16 @@ class MarkdownBody extends StatefulWidget {
     if (!context.mounted) return;
     // `dshgo://open/<page>`: the guide's links to the app's own pages.
     if (openReplyPageLink(context, url)) return;
+    final scope = MarkdownImageScope.maybeOf(context);
     final uri = linkToOpen(url);
     if (uri != null) {
+      if (isLoopbackPreviewUri(uri)) {
+        unawaited(openPreview(context, HtmlLivePreviewPage.url(initialUri: uri, sessionId: scope?.sessionId)));
+        return;
+      }
       launchUrl(uri, mode: LaunchMode.externalApplication);
       return;
     }
-    final scope = MarkdownImageScope.maybeOf(context);
     // `[官网](example.com)`: a site written without https, unless the
     // workspace really has a file by that name.
     final site = bareDomainLink(url);
@@ -300,21 +306,23 @@ class MarkdownBody extends StatefulWidget {
       if (site != null) unawaited(openConfirmedLink(context, site));
       return;
     }
-    final path = workspaceLinkPath(url, baseDir: scope.baseDir);
+    final parsed = splitPathLine(url);
+    final path = workspaceLinkPath(parsed.path, baseDir: scope.baseDir);
     if (path == null) return;
-    if (site != null) {
+    if (site != null && parsed.line == null) {
       unawaited(_openFileOrSite(context, scope.sessionId, path, site));
       return;
     }
-    _preview(context, scope.sessionId, path);
+    _preview(context, scope.sessionId, path, initialLine: parsed.line);
   }
 
-  static void _preview(BuildContext context, String sessionId, String path) {
+  static void _preview(BuildContext context, String sessionId, String path, {int? initialLine}) {
     unawaited(
       openPreview(
         context,
         ArtifactPreviewPage(
           sessionId: sessionId,
+          initialLine: initialLine,
           artifact: Artifact(
             path: path,
             origin: ArtifactOrigin.linked,
@@ -606,7 +614,8 @@ class MarkdownBody extends StatefulWidget {
   /// bold as their delimiter arrives, so columns do not change on completion.
   static String _prepareMarkdown(String text, {required bool repairBareViews, bool streaming = false}) {
     final repaired = repairBareViews ? fenceBareDshUiViews(text) : text;
-    return prepareTables(normalizeMath(repaired, streaming: streaming));
+    final linked = repairBareViews ? linkifyFilePaths(repaired) : repaired;
+    return prepareTables(normalizeMath(linked, streaming: streaming));
   }
 
   static InlineSpan _inlineCodeBuilder(BuildContext context, String code, TextStyle style, InlineCodeStyle codeStyle) =>

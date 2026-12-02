@@ -159,6 +159,27 @@ DS Bot 的 NOTICE 原文附在文末。
 | `test/fixtures/protocol-v1/` | `fixtures/protocol/v1`（原样复制） |
 | `tool/e2e/patch-webrtc.mjs` | 不复制代码：在 E2E 时改写上游 `apps/server/src/gateway.ts`，按托管 Server 的行为打开 WebRTC 协商与 signaling 转发 |
 
+### Eruda（MIT）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | Eruda，https://github.com/liriliri/eruda |
+| 版权人 | Copyright (c) liriliri |
+| 许可 | MIT（全文见 `app/assets/licenses/eruda-LICENSE.txt`） |
+| 用途 | 应用内 HTML / localhost 实时预览的离线移动开发者控制台 |
+
+本仓库位置：`app/assets/vendor/eruda/eruda.js`。
+
+### cccodroid（Apache-2.0，已修改）
+
+| 项 | 内容 |
+|---|---|
+| 项目 | cccodroid，https://github.com/miao-1/cccodroid |
+| 许可 | Apache License 2.0 |
+| 用途 | HTML 实时预览中的「点选页面元素」脚本（生成 CSS 选择器与 HTML 片段） |
+
+本仓库位置：`app/lib/ui/chat/html_live_preview.dart`（`_pickScript`，改写自 `gateway/web/vendor/cc-pick.js`，改为通过 Flutter `WebViewController` 的 `DeepOsPick` JavaScriptChannel 直接回传，去掉轮询接口）。
+
 ### Libraries.dev（MIT）
 
 | 项 | 内容 |

@@ -7,6 +7,7 @@
 
 import 'dart:async';
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:dsh_client/dsh_client.dart';
 import 'package:flutter/foundation.dart';
@@ -29,6 +30,7 @@ import '../share/share_entry.dart' show shareArtifact;
 import '../shell/page_frame.dart';
 import '../theme/app_icons.dart';
 import '../theme/theme.dart';
+import 'html_live_preview.dart';
 import 'render/code_block.dart';
 import 'render/markdown_body.dart';
 import 'render/markdown_image.dart' show MarkdownImageScope;
@@ -79,6 +81,9 @@ enum PreviewMode {
 
   /// CSV / TSV.
   table,
+
+  /// HTML rendered in-app via loopback preview proxy (with DevTools & Pick Element).
+  html,
   markdown,
   text,
 
@@ -90,6 +95,7 @@ enum PreviewMode {
 /// Unknown types try text: a binary file then says it can't be previewed.
 PreviewMode previewModeOf(String path, {bool officeToPdf = false}) {
   final ext = _extensionOf(path);
+  if (ext == 'html' || ext == 'htm') return PreviewMode.html;
   if (ext == 'xlsx' || ext == 'xlsm') return PreviewMode.workbook;
   if (ext == 'csv' || ext == 'tsv') return PreviewMode.table;
   if (isOfficePath(path)) {
@@ -129,14 +135,14 @@ bool isTextLikePath(String path) {
   return languageForPath(path) != null;
 }
 
-/// App 里能直接预览的:位图、PDF、Markdown、文本与代码、CSV / TSV / XLSX;
+/// App 里能直接预览的:位图、HTML、PDF、Markdown、文本与代码、CSV / TSV / XLSX;
 /// [officeToPdf](Host 能转换)时还有 Office 文档(转成 PDF 再看)。
 bool artifactPreviewable(Artifact artifact, {bool officeToPdf = false}) {
   final mode = previewModeOf(artifact.path, officeToPdf: officeToPdf);
   if (mode == PreviewMode.unsupported) return false;
-  // A web page or a drawing made for the user reads better in an app that
-  // renders it than as its source.
-  if (artifact.kind == ArtifactKind.web || artifact.kind == ArtifactKind.image && mode == PreviewMode.text) {
+  // MHTML or SVG drawings read better in an external app than as raw source.
+  if ((artifact.kind == ArtifactKind.web && mode != PreviewMode.html) ||
+      artifact.kind == ArtifactKind.image && mode == PreviewMode.text) {
     return false;
   }
   if (mode == PreviewMode.text && artifact.kind == ArtifactKind.other) {
@@ -264,6 +270,7 @@ class ArtifactPreviewPage extends ConsumerStatefulWidget {
     required this.artifact,
     this.gallery,
     this.initial = 0,
+    this.initialLine,
   }) : assert(gallery == null || gallery.length > 0),
        assert(initial >= 0),
        assert(gallery == null ? initial == 0 : initial < gallery.length);
@@ -275,13 +282,23 @@ class ArtifactPreviewPage extends ConsumerStatefulWidget {
   final List<Artifact>? gallery;
   final int initial;
 
+  /// Optional 1-based line number to jump to in text/code preview.
+  final int? initialLine;
+
   static Route<void> route({
     required String sessionId,
     required Artifact artifact,
     List<Artifact>? gallery,
     int initial = 0,
+    int? initialLine,
   }) => MaterialPageRoute<void>(
-    builder: (_) => ArtifactPreviewPage(sessionId: sessionId, artifact: artifact, gallery: gallery, initial: initial),
+    builder: (_) => ArtifactPreviewPage(
+      sessionId: sessionId,
+      artifact: artifact,
+      gallery: gallery,
+      initial: initial,
+      initialLine: initialLine,
+    ),
   );
 
   @override
@@ -302,6 +319,9 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
 
   /// XLSX this phone could not read: the Host's PDF of it instead.
   bool _asPdf = false;
+
+  /// HTML files open in live preview by default unless a specific line was requested.
+  late bool _showSource = widget.initialLine != null;
 
   StreamSubscription<DshWorkspaceWatchFrame>? _watch;
   Timer? _debounce;
@@ -348,6 +368,7 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
       _gone = false;
       _asText = false;
       _asPdf = false;
+      _showSource = false;
       _busy = false;
     });
     _follow();
@@ -498,7 +519,19 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
               ),
       );
     }
-    if (mode == PreviewMode.text || mode == PreviewMode.markdown) {
+    if (mode == PreviewMode.html && !_showSource) {
+      return HtmlLivePreviewPage.workspace(
+        sessionId: widget.sessionId,
+        artifact: _artifact,
+        revision: _revision,
+        gone: _gone,
+        where: _where(),
+        actions: _actions,
+        onShowSource: () => setState(() => _showSource = true),
+      );
+    }
+    if (mode == PreviewMode.text || mode == PreviewMode.markdown || mode == PreviewMode.html) {
+      final isHtmlSource = mode == PreviewMode.html;
       return _TextPreview(
         sessionId: widget.sessionId,
         artifact: _artifact,
@@ -506,7 +539,16 @@ class _ArtifactPreviewPageState extends ConsumerState<ArtifactPreviewPage> {
         revision: _revision,
         gone: _gone,
         where: _where(),
-        actions: _actions,
+        initialLine: widget.initialLine,
+        actions: [
+          if (isHtmlSource)
+            GlassIconButton(
+              icon: Icons.visibility_outlined,
+              tooltip: '实时预览',
+              onPressed: () => setState(() => _showSource = false),
+            ),
+          ..._actions,
+        ],
         onOpen: _openElsewhere,
       );
     }
@@ -776,6 +818,7 @@ class _TextPreview extends ConsumerStatefulWidget {
     required this.gone,
     required this.where,
     required this.actions,
+    this.initialLine,
     this.onOpen,
   });
 
@@ -786,6 +829,7 @@ class _TextPreview extends ConsumerStatefulWidget {
   final bool gone;
   final String where;
   final List<Widget> actions;
+  final int? initialLine;
   final VoidCallback? onOpen;
 
   @override
@@ -793,6 +837,7 @@ class _TextPreview extends ConsumerStatefulWidget {
 }
 
 class _TextPreviewState extends ConsumerState<_TextPreview> {
+  final _scrollController = ScrollController();
   String _text = '';
   int _lines = 0;
   bool _eof = false;
@@ -802,6 +847,7 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
   bool _more = false;
   Object? _error;
   int _token = 0;
+  bool _jumpedInitialLine = false;
 
   WorkspaceSource? get _source => ref.read(workspaceSourceProvider(widget.sessionId));
 
@@ -812,9 +858,37 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
   }
 
   @override
+  void dispose() {
+    _scrollController.dispose();
+    super.dispose();
+  }
+
+  @override
   void didUpdateWidget(_TextPreview old) {
     super.didUpdateWidget(old);
     if (old.revision != widget.revision) unawaited(_load(again: true));
+  }
+
+  void _scrollToLine(int line, {bool animate = false}) {
+    if (!mounted || !_scrollController.hasClients || _lines <= 0) return;
+    final clamped = line.clamp(1, _lines);
+    final lineHeight = MediaQuery.textScalerOf(context).scale(13.5) * 1.55;
+    // Leave ~3 lines of context above the target line plus code header offset.
+    final target = (math.max(0, clamped - 4) * lineHeight + 72.0).clamp(
+      0.0,
+      _scrollController.position.maxScrollExtent,
+    );
+    if (animate) {
+      unawaited(
+        _scrollController.animateTo(
+          target,
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+    } else {
+      _scrollController.jumpTo(target);
+    }
   }
 
   /// From the top; [again] keeps as many lines as were shown.
@@ -827,9 +901,12 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
     // A page started during this read must keep its own busy state.
     final wasPaging = _more;
     final token = ++_token;
-    final limit = again && _lines > previewPageLines
-        ? _lines.clamp(previewPageLines, previewMaxLines)
+    final desired = widget.initialLine != null
+        ? math.max(previewPageLines, widget.initialLine! + 80).clamp(previewPageLines, previewMaxLines)
         : previewPageLines;
+    final limit = again && _lines > desired
+        ? _lines.clamp(previewPageLines, previewMaxLines)
+        : desired;
     try {
       final page = await source.read(widget.artifact.path, offset: 1, limit: limit);
       if (!mounted || token != _token) return;
@@ -843,6 +920,11 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
         if (wasPaging) _more = false;
         _error = null;
       });
+      final targetLine = widget.initialLine;
+      if (targetLine != null && targetLine > 1 && !_jumpedInitialLine && !widget.markdown) {
+        _jumpedInitialLine = true;
+        WidgetsBinding.instance.addPostFrameCallback((_) => _scrollToLine(targetLine));
+      }
     } catch (error) {
       if (!mounted || token != _token) return;
       // A reload that fails keeps what is on screen.
@@ -936,6 +1018,19 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
+            if (widget.initialLine case final line? when !widget.markdown)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 6),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  child: CapsuleChoiceChip(
+                    icon: Icons.my_location_rounded,
+                    label: '第 $line 行',
+                    selected: false,
+                    onSelected: () => _scrollToLine(line, animate: true),
+                  ),
+                ),
+              ),
             if (widget.markdown)
               _MarkdownDocument(sessionId: widget.sessionId, path: artifact.path, text: _text)
             else
@@ -951,6 +1046,7 @@ class _TextPreviewState extends ConsumerState<_TextPreview> {
     return NotificationListener<ScrollNotification>(
       onNotification: _onScroll,
       child: AppPage(
+        controller: _scrollController,
         title: artifact.name,
         subtitle: Text(
           [subtitle, if (bytes != null) formatBytes(bytes)].join(' · '),

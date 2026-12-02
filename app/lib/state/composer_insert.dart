@@ -19,12 +19,21 @@ String get composerInsertedText => appL10n.stateComposerInserted;
 /// A word waiting for the chat composer.
 @immutable
 class ComposerInsert {
-  const ComposerInsert({required this.token, required this.sessionId, this.skill});
+  const ComposerInsert({required this.token, required this.sessionId, this.skill, this.isSnippet = false});
 
   /// `/name` for [skill] in [sessionId]'s composer (null: a new conversation).
-  const ComposerInsert.skill(String name, {required this.sessionId}) : token = '/$name', skill = name;
+  const ComposerInsert.skill(String name, {required this.sessionId})
+    : token = '/$name',
+      skill = name,
+      isSnippet = false;
 
-  /// Goes in at the caret as a word of its own.
+  /// Multi-line snippet (e.g. a picked HTML element from the live preview).
+  const ComposerInsert.snippet(String text, {required this.sessionId})
+    : token = text,
+      skill = null,
+      isSnippet = true;
+
+  /// Goes in at the caret as a word of its own (or a newline-separated snippet when [isSnippet]).
   final String token;
 
   /// Whose composer: a conversation, or null for the new-chat screen.
@@ -35,12 +44,19 @@ class ComposerInsert {
   /// for a command that merely starts the same way.
   final String? skill;
 
-  @override
-  bool operator ==(Object other) =>
-      other is ComposerInsert && other.token == token && other.sessionId == sessionId && other.skill == skill;
+  /// When true, [token] is inserted as a multi-line block rather than a deduplicated word token.
+  final bool isSnippet;
 
   @override
-  int get hashCode => Object.hash(token, sessionId, skill);
+  bool operator ==(Object other) =>
+      other is ComposerInsert &&
+      other.token == token &&
+      other.sessionId == sessionId &&
+      other.skill == skill &&
+      other.isSnippet == isSnippet;
+
+  @override
+  int get hashCode => Object.hash(token, sessionId, skill, isSnippet);
 
   @override
   String toString() => 'ComposerInsert($token → ${sessionId ?? 'new'})';
@@ -66,6 +82,27 @@ class ComposerInsertController extends Notifier<ComposerInsert?> {
 final composerInsertProvider = NotifierProvider<ComposerInsertController, ComposerInsert?>(
   ComposerInsertController.new,
 );
+
+/// Inserts a multi-line [snippet] cleanly at the caret (or appends with a newline),
+/// leaving the caret ready on a new line below it for the user's instruction.
+TextEditingValue insertComposerSnippet(TextEditingValue value, String snippet) {
+  final trimmed = snippet.trim();
+  if (trimmed.isEmpty) return value;
+  final text = value.text;
+  final selection = value.selection;
+  final at = selection.isValid ? selection.end.clamp(0, text.length) : text.length;
+  final before = at == 0
+      ? ''
+      : text[at - 1] == '\n'
+          ? ''
+          : '\n';
+  final after = at < text.length && text[at] == '\n' ? '' : '\n';
+  final block = '$before$trimmed$after';
+  return TextEditingValue(
+    text: text.replaceRange(at, at, block),
+    selection: TextSelection.collapsed(offset: at + block.length),
+  );
+}
 
 /// [value] with [token] at the caret as a word of its own — the Host only
 /// reads a `/name` with whitespace (or the ends of the text) on both sides:

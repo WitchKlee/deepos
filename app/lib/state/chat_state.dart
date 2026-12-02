@@ -1343,7 +1343,7 @@ class ChatController extends Notifier<ChatState> {
     }
 
     final running = state.running;
-    final effective = running ? (mode == SendMode.now ? SendMode.steer : mode) : SendMode.now;
+    final effective = running ? (mode == SendMode.now ? SendMode.queue : mode) : SendMode.now;
     _pending = List.unmodifiable([
       ..._pending,
       PendingPrompt(
@@ -1797,22 +1797,15 @@ class ChatController extends Notifier<ChatState> {
   /// A false send with this identity may still receive a durable echo.
   bool awaitingPromptOutcome(String requestId) => _unsettled?.requestId == requestId;
 
-  /// The stop key. What waits in the inbox then goes right away, as if the
-  /// turn had ended: DSH keeps the inbox across a stop but starts no turn
-  /// for it, so the last waiting prompt is taken out and put back, which
-  /// wakes it with the order unchanged. Resolves to what could not be put
-  /// back (the screen returns it to the composer).
+  /// The stop key. Stops only the running turn: DSH keeps any queued prompts
+  /// paused in the inbox so they are never sent automatically until the user
+  /// chooses to send or withdraw them.
   Future<List<PendingPrompt>> cancel() async {
     final client = _client;
     if (client == null || !_canControl || !state.running || state.stopping) return const [];
     final operation = _ChatOperation(ref, client, _syncScope);
-    if (!await _stop(operation, failure: appL10n.stateChatStopFailed) || !_currentOperation(operation)) {
-      return const [];
-    }
-    final last = _waiting().lastOrNull;
-    if (last == null || !last.resendable || !await _takeOut(operation, last)) return const [];
-    if (!_currentOperation(operation)) return _retireTaken([last]);
-    return _putBack(operation, [last]);
+    await _stop(operation, failure: appL10n.stateChatStopFailed);
+    return const [];
   }
 
   /// 「立即发送」: stops the running turn so [prompt] goes right away, in its

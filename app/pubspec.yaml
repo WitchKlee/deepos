@@ -164,6 +164,9 @@ flutter:
     - assets/licenses/lodash-4.17.21-LICENSE.txt
     - assets/licenses/zod-4.6.7-LICENSE.txt
     - assets/licenses/yaml-2.9.1-LICENSE.txt
+    - assets/licenses/eruda-LICENSE.txt
+    # Offline DevTools (Eruda, MIT) for in-app HTML & localhost live previews.
+    - assets/vendor/eruda/
     # Phone layout for the embedded DSH Web (see lib/ui/web/web_view_page.dart).
     - assets/web/
     # Whale-tail activity sprites (lib/ui/chat/widgets/whale_tail.dart),

@@ -469,7 +469,9 @@ class _ChatScreenState extends ConsumerState<ChatScreen> with WidgetsBindingObse
     }
     _switchDraft(insert.sessionId);
     if (insert.skill case final name?) _handedSkills.add(name);
-    _input.value = insertComposerToken(_input.value, insert.token);
+    _input.value = insert.isSnippet
+        ? insertComposerSnippet(_input.value, insert.token)
+        : insertComposerToken(_input.value, insert.token);
     _focus.requestFocus();
     _composerToast(composerInsertedText);
   }

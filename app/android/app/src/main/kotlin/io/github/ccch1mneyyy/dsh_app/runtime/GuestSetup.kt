@@ -35,6 +35,8 @@ object GuestSetup {
         |- 默认工作目录是 `/root/workspace`。{STORAGE_LINE}
         |- 已预装 node / npm / pnpm、python3 / pip、git；npm 和 pnpm 默认用国内镜像 registry.npmmirror.com。缺别的工具可以 `apt-get update && apt-get install -y <包名>`（需要联网）。
         |- 手机屏幕小：回复尽量简洁，代码块不要太宽；用用户使用的语言回答。
+        |- 在回复里提到文件或代码位置时，尽量写出完整路径（可带 `:行号`，如 `/root/workspace/app.py:42`、`/root/workspace/index.html`），App 会自动变成可点击链接并打开应用内预览（`.html` 支持实时渲染、热重载、Eruda 调试与点选元素）。
+        |- 启动本地网页或开发服务器给用户预览时，绑定 `127.0.0.1` 并给出 `http://127.0.0.1:<端口>/` 链接，用户点按即可在 App 内直接实时预览。
         |
         |## 界面与技能
         |
@@ -53,6 +55,8 @@ object GuestSetup {
         |- The default working directory is `/root/workspace`. {STORAGE_LINE}
         |- node / npm / pnpm, python3 / pip, and git are preinstalled; npm and pnpm use the Chinese mirror registry.npmmirror.com by default. If other tools are missing, you can use `apt-get update && apt-get install -y <package-name>` (requires network access).
         |- Phone screens are small: keep replies as concise as possible and avoid overly wide code blocks; reply in the language the user uses.
+        |- When referencing files or code locations in replies, write full paths (optionally with `:line`, e.g. `/root/workspace/app.py:42` or `/root/workspace/index.html`); the App automatically turns them into tappable in-app previews (`.html` files open in live preview with hot-reload, offline Eruda DevTools, and Pick Element).
+        |- When starting a local web preview or dev server, bind to `127.0.0.1` and share the `http://127.0.0.1:<port>/` link so the user can open it directly inside the App's live preview.
         |
         |## Interface and skills
         |

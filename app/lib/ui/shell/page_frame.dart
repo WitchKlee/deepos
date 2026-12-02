@@ -37,6 +37,7 @@ class AppPage extends StatefulWidget {
     this.padBottom = true,
     this.solidBar = true,
     this.leading,
+    this.controller,
   });
 
   final String title;
@@ -66,6 +67,9 @@ class AppPage extends StatefulWidget {
   /// Takes the back button's seat (a page that is the app's home, with
   /// nothing to go back to: 网页模式's native handle).
   final Widget? leading;
+
+  /// Optional external scroll controller (owned and disposed by the caller).
+  final ScrollController? controller;
 
   /// The widest the page's column gets: the chat's reading width.
   static const contentWidth = AppSpace.readingWidth;
@@ -98,7 +102,7 @@ class AppPage extends StatefulWidget {
 
 class _AppPageState extends State<AppPage> {
   static const _maxHeaderHeight = 400.0;
-  final _controller = ScrollController();
+  late final ScrollController _controller = widget.controller ?? ScrollController();
 
   /// Scroll offset; the header fade, the bar title and the top fade all follow
   /// it continuously (no threshold flips).
@@ -108,13 +112,15 @@ class _AppPageState extends State<AppPage> {
   /// when the headline is actually under the bar.
   final _headerKey = GlobalKey();
 
+  void _onScrollOffset() {
+    _offset.value = _controller.hasClients ? math.min(_controller.offset, _maxHeaderHeight) : 0.0;
+  }
+
   @override
   void initState() {
     super.initState();
     // Beyond the tallest header, all three fades have reached their endpoints.
-    _controller.addListener(() {
-      _offset.value = _controller.hasClients ? math.min(_controller.offset, _maxHeaderHeight) : 0.0;
-    });
+    _controller.addListener(_onScrollOffset);
     // Opened for one row (a search result, a row link): bring it into view.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) unawaited(seekSpot(context, _controller));
@@ -123,7 +129,8 @@ class _AppPageState extends State<AppPage> {
 
   @override
   void dispose() {
-    _controller.dispose();
+    _controller.removeListener(_onScrollOffset);
+    if (widget.controller == null) _controller.dispose();
     _offset.dispose();
     super.dispose();
   }
